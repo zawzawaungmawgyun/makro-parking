@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makro Myanmar - Smart Parking & QR Voucher System</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            makroNavy: '#00205B',
+            makroRed: '#E30613',
+          }
+        }
+      }
+    };
+  </script>
+  <!-- React & ReactDOM 18 CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel Standalone -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Real Scannable QR Code Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    @media print {
+      body * { visibility: hidden; }
+      #printable-voucher, #printable-voucher * { visibility: visible; }
+      #printable-voucher {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: 360px;
+        height: fit-content;
+        box-shadow: none !important;
+        border: 2px dashed #00205B !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // Inline SVG Icons
+    const Icon = ({ path, className = "w-5 h-5" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+           className={className}>
+        {path}
+      </svg>
+    );
+
+    const Icons = {
+      Car: (p) => <Icon {...p} path={<><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></>} />,
+      Sun: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></>} />,
+      Moon: (p) => <Icon {...p} path={<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>} />,
+      Zap: (p) => <Icon {...p} path={<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>} />,
+      Check: (p) => <Icon {...p} path={<polyline points="20 6 9 17 4 12"/>} />,
+      X: (p) => <Icon {...p} path={<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>} />,
+      Qr: (p) => <Icon {...p} path={<><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/></>} />,
+      Ticket: (p) => <Icon {...p} path={<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>} />,
+      Sparkles: (p) => <Icon {...p} path={<><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></>} />,
+      Clock: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></>} />,
+      Trash: (p) => <Icon {...p} path={<><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></>} />,
+      Download: (p) => <Icon {...p} path={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>} />,
+    };
+
+    const TEXT = {
+      en: {
+        title: "Makro Myanmar",
+        subtitle: "Smart Parking & QR Voucher System",
+        tabs: { map: "Parking Map", bookings: "My Bookings", pricing: "Pricing & Guide" },
+        branches: ["Store 701 - Mingalartaungnyunt", "Store 702 - Tamwe", "Head Office - Yangon"],
+        kpis: { total: "Total Slots", avail: "Available", occupied: "Occupied", ev: "EV Charging" },
+        levels: { L1: "Level 1: Retail & EV", L2: "Level 2: Wholesale & Covered" },
+        filters: { all: "All", available: "Available", ev: "EV Only", wholesale: "Wholesale" },
+        autoAssign: "Smart Auto-Assign",
+        selectedSlot: "Selected Slot",
+        noSlot: "Click an available slot on the map",
+        plate: "License Plate",
+        platePlaceholder: "e.g. 1A-2345 (YGN)",
+        phone: "Phone Number",
+        vehicle: "Vehicle Type",
+        duration: "Duration (Hours)",
+        member: "Makro Member Tier",
+        addons: "Optional Add-ons",
+        addonEV: "EV Fast Charging (+2,000 MMK)",
+        addonCart: "Cart Escort Assistance (+1,000 MMK)",
+        totalFee: "Estimated Total",
+        freePerk: "Includes Makro Member free hours",
+        bookNow: "Confirm & Get QR Voucher",
+        qrTitle: "Parking QR Voucher",
+        gateCode: "Scan at Entry & Exit Gate",
+        close: "Close",
+        print: "Print Voucher",
+        download: "Save QR Image",
+        extend: "+1 hr",
+        checkIn: "Check In",
+        checkedIn: "Checked In",
+        cancel: "Cancel",
+        noBookings: "No active bookings yet. Reserve a slot on the Parking Map!",
+      },
+      my: {
+        title: "မက်ခရို မြန်မာ (Makro)",
+        subtitle: "စမတ်ကားပါကင်နှင့် QR ဘောက်ချာစနစ်",
+        tabs: { map: "ပါကင်မြေပုံ", bookings: "ကျွန်ုပ်၏ဘွတ်ကင်များ", pricing: "ဈေးနှုန်းနှင့် လမ်းညွှန်" },
+        branches: ["ဆိုင်ခွဲ ၇၀၁ - မင်္ဂလာတောင်ညွန့်", "ဆိုင်ခွဲ ၇၀၂ - တာမွေ", "ရုံးချုပ် - ရန်ကုန်"],
+        kpis: { total: "စုစုပေါင်း", avail: "နေရာလွတ်", occupied: "ပြည့်နေ", ev: "EV အားသွင်း" },
+        levels: { L1: "အထပ် ၁: လက်လီနှင့် EV", L2: "အထပ် ၂: လက်ကားနှင့် အမိုးအောက်" },
+        filters: { all: "အားလုံး", available: "နေရာလွတ်", ev: "EV သီးသန့်", wholesale: "လက်ကား" },
+        autoAssign: "အနီးဆုံးနေရာ အလိုအလျောက်ရွေးမည်",
+        selectedSlot: "ရွေးချယ်ထားသောနေရာ",
+        noSlot: "မြေပုံပေါ်မှ အစိမ်းရောင်နေရာလွတ်ကို နှိပ်ပါ",
+        plate: "ကားနံပါတ်",
+        platePlaceholder: "ဥပမာ - 1A-2345 (YGN)",
+        phone: "ဖုန်းနံပါတ်",
+        vehicle: "ယာဉ်အမျိုးအစား",
+        duration: "ရပ်နားချိန် (နာရီ)",
+        member: "Makro မန်ဘာအဆင့်",
+        addons: "အပိုဝန်ဆောင်မှုများ",
+        addonEV: "EV အမြန်အားသွင်း (+၂,၀၀၀ ကျပ်)",
+        addonCart: "လက်တွန်းလှည်းအကူအညီ (+၁,၀၀၀ ကျပ်)",
+        totalFee: "ခန့်မှန်းကျသင့်ငွေ",
+        freePerk: "Makro မန်ဘာ အခမဲ့နာရီများ ပါဝင်ပြီး",
+        bookNow: "အတည်ပြု၍ QR ဘောက်ချာယူမည်",
+        qrTitle: "ပါကင် QR ဘောက်ချာ",
+        gateCode: "အဝင်/အထွက် ဂိတ်တွင် စကင်န်ဖတ်ပါ",
+        close: "ပိတ်မည်",
+        print: "ပရင့်ထုတ်မည်",
+        download: "QR ပုံသိမ်းမည်",
+        extend: "+၁ နာရီ",
+        checkIn: "ဝင်ရောက်မည်",
+        checkedIn: "ဝင်ရောက်ပြီး",
+        cancel: "ပယ်ဖျက်မည်",
+        noBookings: "ဘွတ်ကင်မရှိသေးပါ။ ပါကင်မြေပုံမှ နေရာလွတ်ကို ကြိုတင်ရွေးချယ်ပါ။",
+      }
+    };
+
+    const INITIAL_SLOTS = (() => {
+      const slots = [];
+      const zones = [
+        { code: "A", level: "L1", type: "retail", count: 10 },
+        { code: "B", level: "L1", type: "ev", count: 10 },
+        { code: "C", level: "L2", type: "wholesale", count: 10 },
+        { code: "D", level: "L2", type: "covered", count: 10 },
+      ];
+      const presetOccupied = ["A2", "A5", "B3", "B7", "C1", "C6", "D4", "D9"];
+      zones.forEach(z => {
+        for (let i = 1; i <= z.count; i++) {
+          const id = `${z.code}${i}`;
+          slots.push({
+            id,
+            zone: z.code,
+            level: z.level,
+            type: z.type,
+            status: presetOccupied.includes(id) ? "occupied" : "available"
+          });
+        }
+      });
+      return slots;
+    })();
+
+    const RATES = {
+      sedan: { label: "Sedan / SUV", hourly: 1000 },
+      van: { label: "Wholesale Van", hourly: 1500 },
+      truck: { label: "Light Truck", hourly: 2500 },
+    };
+
+    const MEMBERS = {
+      guest: { label: "Guest", freeHrs: 0 },
+      classic: { label: "Classic Member", freeHrs: 2 },
+      business: { label: "Business Pro", freeHrs: 4 },
+    };
+
+    // Real Scannable QR Code Component using qrcodejs
+    function RealQRCode({ value }) {
+      const containerRef = useRef(null);
+
+      useEffect(() => {
+        if (!containerRef.current || !window.QRCode) return;
+        containerRef.current.innerHTML = "";
+        new window.QRCode(containerRef.current, {
+          text: value,
+          width: 160,
+          height: 160,
+          colorDark: "#00205B",
+          colorLight: "#FFFFFF",
+          correctLevel: window.QRCode.CorrectLevel.H,
+        });
+      }, [value]);
+
+      return <div ref={containerRef} className="inline-block" />;
+    }
+
+    function App() {
+      const [lang, setLang] = useState("en");
+      const [dark, setDark] = useState(false);
+      const [tab, setTab] = useState("map");
+      const [branch, setBranch] = useState(0);
+      const [level, setLevel] = useState("L1");
+      const [filter, setFilter] = useState("all");
+      const [selectedSlotId, setSelectedSlotId] = useState(null);
+
+      // Booking Form
+      const [plate, setPlate] = useState("");
+      const [phone, setPhone] = useState("");
+      const [vehicle, setVehicle] = useState("sedan");
+      const [duration, setDuration] = useState(3);
+      const [member, setMember] = useState("classic");
+      const [addonEV, setAddonEV] = useState(false);
+      const [addonCart, setAddonCart] = useState(false);
+
+      // Persistent Bookings
+      const [bookings, setBookings] = useState(() => {
+        try {
+          const saved = localStorage.getItem("makro_parking_bookings");
+          return saved ? JSON.parse(saved) : [];
+        } catch {
+          return [];
+        }
+      });
+      const [activePass, setActivePass] = useState(null);
+
+      useEffect(() => {
+        document.documentElement.classList.toggle("dark", dark);
+      }, [dark]);
+
+      useEffect(() => {
+        localStorage.setItem("makro_parking_bookings", JSON.stringify(bookings));
+      }, [bookings]);
+
+      const t = TEXT[lang];
+
+      const slots = useMemo(() => {
+        const bookedIds = new Set(bookings.map(b => b.slotId));
+        return INITIAL_SLOTS.map(s => ({
+          ...s,
+          status: bookedIds.has(s.id) ? "booked" : s.status
+        }));
+      }, [bookings]);
+
+      const stats = useMemo(() => ({
+        total: slots.length,
+        avail: slots.filter(s => s.status === "available").length,
+        occupied: slots.filter(s => s.status !== "available").length,
+        ev: slots.filter(s => s.type === "ev" && s.status === "available").length,
+      }), [slots]);
+
+      const visibleSlots = useMemo(() => {
+        return slots.filter(s => {
+          if (s.level !== level) return false;
+          if (filter === "available") return s.status === "available";
+          if (filter === "ev") return s.type === "ev";
+          if (filter === "wholesale") return s.type === "wholesale";
+          return true;
+        });
+      }, [slots, level, filter]);
+
+      const fee = useMemo(() => {
+        const rate = RATES[vehicle].hourly;
+        const freeHrs = MEMBERS[member].freeHrs;
+        const billableHrs = Math.max(0, duration - freeHrs);
+        const base = billableHrs * rate;
+        const extras = (addonEV ? 2000 : 0) + (addonCart ? 1000 : 0);
+        return { base, extras, billableHrs, total: base + extras };
+      }, [vehicle, duration, member, addonEV, addonCart]);
+
+      const handleAutoAssign = () => {
+        const match = slots.find(s => s.status === "available" && (filter === "ev" ? s.type === "ev" : true));
+        if (match) {
+          setLevel(match.level);
+          setSelectedSlotId(match.id);
+        }
+      };
+
+      const handleBook = (e) => {
+        e.preventDefault();
+        if (!selectedSlotId || !plate.trim()) return;
+        const voucherCode = "MKR-" + Math.floor(100000 + Math.random() * 900000);
+        const newBooking = {
+          id: voucherCode,
+          slotId: selectedSlotId,
+          branch: t.branches[branch],
+          plate: plate.trim().toUpperCase(),
+          phone: phone.trim() || "-",
+          vehicle: RATES[vehicle].label,
+          duration,
+          member: MEMBERS[member].label,
+          total: fee.total,
+          checkedIn: false,
+          createdAt: new Date().toLocaleString(),
+        };
+        setBookings(prev => [newBooking, ...prev]);
+        setActivePass(newBooking);
+        setSelectedSlotId(null);
+        setPlate("");
+        setPhone("");
+      };
+
+      const handleDownloadQR = () => {
+        const qrCanvas = document.querySelector("#printable-voucher canvas");
+        const qrImg = document.querySelector("#printable-voucher img");
+        let dataUrl = null;
+        if (qrCanvas) {
+          dataUrl = qrCanvas.toDataURL("image/png");
+        } else if (qrImg) {
+          dataUrl = qrImg.src;
+        }
+        if (!dataUrl || !activePass) return;
+        const link = document.createElement("a");
+        link.href = dataUrl;
+        link.download = `Makro-QR-${activePass.id}-${activePass.slotId}.png`;
+        link.click();
+      };
+
+      const extendBooking = (id) => {
+        setBookings(prev => prev.map(b =>
+          b.id === id ? { ...b, duration: b.duration + 1, total: b.total + 1000 } : b
+        ));
+      };
+
+      const toggleCheckIn = (id) => {
+        setBookings(prev => prev.map(b =>
+          b.id === id ? { ...b, checkedIn: !b.checkedIn } : b
+        ));
+      };
+
+      const cancelBooking = (id) => {
+        setBookings(prev => prev.filter(b => b.id !== id));
+      };
+
+      const qrPayload = activePass
+        ? JSON.stringify({
+            voucher: activePass.id,
+            slot: activePass.slotId,
+            plate: activePass.plate,
+            branch: activePass.branch,
+            hours: activePass.duration,
+            feeMMK: activePass.total,
+          })
+        : "";
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Header */}
+          <header className="bg-makroNavy text-white shadow-lg sticky top-0 z-30">
+            <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="bg-makroRed p-2 rounded-xl shadow">
+                  <Icons.Car className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <h1 className="text-lg font-extrabold tracking-tight leading-none">{t.title}</h1>
+                  <p className="text-xs text-blue-200 mt-0.5">{t.subtitle}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={branch}
+                  onChange={e => setBranch(Number(e.target.value))}
+                  className="bg-white/10 text-white text-xs sm:text-sm rounded-lg px-3 py-1.5 border border-white/20 outline-none"
+                >
+                  {t.branches.map((b, i) => (
+                    <option key={i} value={i} className="text-slate-900">{b}</option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={() => setLang(l => l === "en" ? "my" : "en")}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/20"
+                >
+                  {lang === "en" ? "မြန်မာ" : "ENG"}
+                </button>
+
+                <button
+                  onClick={() => setDark(d => !d)}
+                  className="p-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20"
+                  title="Toggle Theme"
+                >
+                  {dark ? <Icons.Sun className="w-4 h-4" /> : <Icons.Moon className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Navigation Tabs */}
+            <div className="max-w-7xl mx-auto px-4 flex gap-1 border-t border-white/10">
+              {Object.entries(t.tabs).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setTab(key)}
+                  className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition ${
+                    tab === key
+                      ? "border-makroRed text-white"
+                      : "border-transparent text-blue-200 hover:text-white"
+                  }`}
+                >
+                  {label}
+                  {key === "bookings" && bookings.length > 0 && (
+                    <span className="ml-2 bg-makroRed text-white text-xs px-1.5 py-0.5 rounded-full">
+                      {bookings.length}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="max-w-7xl w-full mx-auto px-4 py-6 flex-1">
+            {/* KPI Strip */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+              {[
+                { label: t.kpis.total, val: stats.total, color: "text-makroNavy dark:text-blue-400" },
+                { label: t.kpis.avail, val: stats.avail, color: "text-emerald-600 dark:text-emerald-400" },
+                { label: t.kpis.occupied, val: stats.occupied, color: "text-rose-600 dark:text-rose-400" },
+                { label: t.kpis.ev, val: stats.ev, color: "text-amber-600 dark:text-amber-400" },
+              ].map((kpi, i) => (
+                <div key={i} className="bg-white dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-slate-200 dark:border-slate-800">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{kpi.label}</div>
+                  <div className={`text-2xl font-extrabold mt-1 ${kpi.color}`}>{kpi.val}</div>
+                </div>
+              ))}
+            </div>
+
+            {tab === "map" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Interactive Parking Deck */}
+                <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex gap-2">
+                      {["L1", "L2"].map(lvl => (
+                        <button
+                          key={lvl}
+                          onClick={() => setLevel(lvl)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                            level === lvl
+                              ? "bg-makroNavy text-white"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                          }`}
+                        >
+                          {t.levels[lvl]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={handleAutoAssign}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-makroRed text-white hover:bg-red-700 transition shadow-sm"
+                    >
+                      <Icons.Sparkles className="w-3.5 h-3.5" />
+                      {t.autoAssign}
+                    </button>
+                  </div>
+
+                  {/* Filters */}
+                  <div className="flex flex-wrap gap-2 mb-5">
+                    {Object.entries(t.filters).map(([k, label]) => (
+                      <button
+                        key={k}
+                        onClick={() => setFilter(k)}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                          filter === k
+                            ? "border-makroNavy bg-makroNavy/10 text-makroNavy dark:text-blue-300 dark:border-blue-400"
+                            : "border-slate-200 dark:border-slate-700 text-slate-500"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Driving Lane Banner */}
+                  <div className="text-center text-[11px] font-bold tracking-widest uppercase text-slate-400 py-1.5 mb-3 rounded bg-slate-100 dark:bg-slate-800/70 border border-dashed border-slate-300 dark:border-slate-700">
+                    ↑ Entrance Lane &bull; Driving Direction &rarr;
+                  </div>
+
+                  {/* Slots Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    {visibleSlots.map(slot => {
+                      const isSelected = selectedSlotId === slot.id;
+                      const isAvail = slot.status === "available";
+                      return (
+                        <button
+                          key={slot.id}
+                          disabled={!isAvail}
+                          onClick={() => setSelectedSlotId(slot.id)}
+                          className={`relative p-3 rounded-xl border-2 text-left transition flex flex-col justify-between h-24 ${
+                            isSelected
+                              ? "border-makroRed bg-red-50 dark:bg-red-950/40 ring-2 ring-makroRed/40 scale-[1.02]"
+                              : isAvail
+                              ? "border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30 hover:border-emerald-500 cursor-pointer"
+                              : "border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 opacity-60 cursor-not-allowed"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-sm">{slot.id}</span>
+                            {slot.type === "ev" && <Icons.Zap className="w-4 h-4 text-amber-500" />}
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] uppercase font-bold tracking-wide text-slate-500 dark:text-slate-400">
+                              {slot.type}
+                            </span>
+                            <span className={`w-2.5 h-2.5 rounded-full ${
+                              isSelected ? "bg-makroRed" : isAvail ? "bg-emerald-500" : "bg-rose-500"
+                            }`} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Legend */}
+                  <div className="flex flex-wrap gap-4 mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-500 inline-block"/> Available</span>
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-rose-500 inline-block"/> Occupied / Booked</span>
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-makroRed inline-block"/> Selected</span>
+                    <span className="flex items-center gap-1.5"><Icons.Zap className="w-3.5 h-3.5 text-amber-500"/> EV Charger</span>
+                  </div>
+                </div>
+
+                {/* Sticky Booking Form */}
+                <form
+                  onSubmit={handleBook}
+                  className="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 h-fit lg:sticky lg:top-28 space-y-4"
+                >
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">{t.selectedSlot}</span>
+                    <span className={`text-sm font-extrabold ${selectedSlotId ? "text-makroRed" : "text-slate-400"}`}>
+                      {selectedSlotId || t.noSlot}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{t.plate} *</label>
+                    <input
+                      type="text"
+                      required
+                      value={plate}
+                      onChange={e => setPlate(e.target.value)}
+                      placeholder={t.platePlaceholder}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm outline-none focus:border-makroNavy"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{t.phone}</label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={e => setPhone(e.target.value)}
+                      placeholder="09-xxxxxxxxx"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm outline-none focus:border-makroNavy"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{t.vehicle}</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {Object.entries(RATES).map(([k, v]) => (
+                        <button
+                          type="button"
+                          key={k}
+                          onClick={() => setVehicle(k)}
+                          className={`p-2 rounded-lg border text-[11px] font-bold transition ${
+                            vehicle === k
+                              ? "border-makroNavy bg-makroNavy text-white"
+                              : "border-slate-200 dark:border-slate-700"
+                          }`}
+                        >
+                          {v.label.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs font-bold mb-1">
+                      <span>{t.duration}</span>
+                      <span className="text-makroNavy dark:text-blue-400">{duration} hrs</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="12"
+                      value={duration}
+                      onChange={e => setDuration(Number(e.target.value))}
+                      className="w-full accent-makroRed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">{t.member}</label>
+                    <select
+                      value={member}
+                      onChange={e => setMember(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none"
+                    >
+                      {Object.entries(MEMBERS).map(([k, v]) => (
+                        <option key={k} value={k}>{v.label} ({v.freeHrs}h free)</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <div className="text-xs font-bold">{t.addons}</div>
+                    <label className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input type="checkbox" checked={addonEV} onChange={e => setAddonEV(e.target.checked)} className="accent-makroRed" />
+                      {t.addonEV}
+                    </label>
+                    <label className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input type="checkbox" checked={addonCart} onChange={e => setAddonCart(e.target.checked)} className="accent-makroRed" />
+                      {t.addonCart}
+                    </label>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-end justify-between">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">{t.totalFee}</div>
+                      <div className="text-[11px] text-emerald-600 dark:text-emerald-400">{t.freePerk}</div>
+                    </div>
+                    <div className="text-2xl font-extrabold text-makroNavy dark:text-white">
+                      {fee.total.toLocaleString()} <span className="text-xs font-bold">MMK</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!selectedSlotId || !plate.trim()}
+                    className="w-full py-3 rounded-xl font-bold text-sm text-white bg-makroRed hover:bg-red-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 transition shadow"
+                  >
+                    {t.bookNow}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {tab === "bookings" && (
+              <div className="space-y-4">
+                {bookings.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-500">
+                    <Icons.Ticket className="w-10 h-10 mx-auto mb-3 opacity-40" />
+                    <p>{t.noBookings}</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {bookings.map(b => (
+                      <div key={b.id} className="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <div className="text-xs font-bold text-makroRed">{b.id}</div>
+                            <h3 className="text-xl font-extrabold mt-0.5">Slot {b.slotId} &bull; {b.plate}</h3>
+                            <p className="text-xs text-slate-500 mt-1">{b.branch}</p>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                            b.checkedIn ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"
+                          }`}>
+                            {b.checkedIn ? t.checkedIn : "Reserved"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 dark:bg-slate-800 p-3 rounded-xl">
+                          <div><span className="text-slate-400 block">Vehicle</span><strong>{b.vehicle}</strong></div>
+                          <div><span className="text-slate-400 block">Duration</span><strong>{b.duration} hrs</strong></div>
+                          <div><span className="text-slate-400 block">Fee</span><strong>{b.total.toLocaleString()} MMK</strong></div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={() => setActivePass(b)} className="px-3 py-1.5 rounded-lg bg-makroNavy text-white text-xs font-bold flex items-center gap-1">
+                            <Icons.Qr className="w-3.5 h-3.5" /> QR Voucher
+                          </button>
+                          <button onClick={() => extendBooking(b.id)} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1">
+                            <Icons.Clock className="w-3.5 h-3.5" /> {t.extend}
+                          </button>
+                          <button onClick={() => toggleCheckIn(b.id)} className="px-3 py-1.5 rounded-lg border border-emerald-500 text-emerald-600 text-xs font-bold flex items-center gap-1">
+                            <Icons.Check className="w-3.5 h-3.5" /> {t.checkIn}
+                          </button>
+                          <button onClick={() => cancelBooking(b.id)} className="px-3 py-1.5 rounded-lg border border-rose-500 text-rose-600 text-xs font-bold ml-auto flex items-center gap-1">
+                            <Icons.Trash className="w-3.5 h-3.5" /> {t.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "pricing" && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800">
+                  <h2 className="text-lg font-extrabold mb-4">Hourly Parking Rates (MMK)</h2>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <th className="pb-2">Vehicle Type</th>
+                        <th className="pb-2 text-right">Per Hour</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {Object.values(RATES).map((r, i) => (
+                        <tr key={i}>
+                          <td className="py-3 font-medium">{r.label}</td>
+                          <td className="py-3 text-right font-bold">{r.hourly.toLocaleString()} MMK</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800">
+                  <h2 className="text-lg font-extrabold mb-4">Makro Member Free Parking Perks</h2>
+                  <ul className="space-y-3 text-sm">
+                    {Object.values(MEMBERS).map((m, i) => (
+                      <li key={i} className="flex justify-between items-center p-3 rounded-xl bg-slate-50 dark:bg-slate-800">
+                        <span className="font-semibold">{m.label}</span>
+                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                          {m.freeHrs === 0 ? "Standard Rate" : `${m.freeHrs} Hours Free`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Real Scannable QR Voucher Modal */}
+          {activePass && (
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div
+                id="printable-voucher"
+                className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700"
+              >
+                <div className="bg-makroNavy text-white p-5 flex justify-between items-center">
+                  <div>
+                    <div className="text-xs text-blue-200 font-semibold">{t.title}</div>
+                    <h3 className="text-lg font-extrabold">{t.qrTitle}</h3>
+                  </div>
+                  <button onClick={() => setActivePass(null)} className="p-1.5 rounded-lg hover:bg-white/10 no-print">
+                    <Icons.X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-6 text-center space-y-4">
+                  <div className="inline-block p-3 bg-white rounded-2xl border-2 border-dashed border-slate-300 shadow-inner">
+                    <RealQRCode value={qrPayload} />
+                  </div>
+                  <div className="text-xs font-bold text-slate-400 uppercase tracking-widest">{t.gateCode}</div>
+                  <div className="text-2xl font-extrabold tracking-wide text-makroRed">{activePass.id}</div>
+
+                  <div className="grid grid-cols-2 gap-2 text-left text-xs bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <div><span className="text-slate-400 block">Slot</span><strong className="text-sm">{activePass.slotId}</strong></div>
+                    <div><span className="text-slate-400 block">Plate</span><strong className="text-sm">{activePass.plate}</strong></div>
+                    <div><span className="text-slate-400 block">Duration</span><strong>{activePass.duration} hrs</strong></div>
+                    <div><span className="text-slate-400 block">Total</span><strong>{activePass.total.toLocaleString()} MMK</strong></div>
+                    <div className="col-span-2 pt-1 border-t border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-400 block">Branch</span>
+                      <strong>{activePass.branch}</strong>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-slate-400 block">Issued</span>
+                      <strong>{activePass.createdAt}</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 pt-2 no-print">
+                    <button onClick={handleDownloadQR} className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1">
+                      <Icons.Download className="w-3.5 h-3.5" /> {t.download}
+                    </button>
+                    <button onClick={() => window.print()} className="flex-1 py-2.5 rounded-xl bg-makroNavy hover:bg-blue-900 text-white text-xs font-bold">
+                      {t.print}
+                    </button>
+                  </div>
+                  <button onClick={() => setActivePass(null)} className="w-full py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold no-print">
+                    {t.close}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <footer className="text-center text-xs text-slate-400 py-6 border-t border-slate-200 dark:border-slate-800 no-print">
+            Makro Myanmar Smart Parking & QR Voucher System &bull; Bookings stored locally in browser
+          </footer>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
